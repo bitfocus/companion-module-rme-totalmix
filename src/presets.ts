@@ -298,7 +298,7 @@ export function UpdatePresets(self: ModuleInstance): void {
 		[],
 		gaugeFontSize,
 	)
-	presets['fader-vu-encoder'] = encoder(
+	const faderVu = encoder(
 		'Fader + VU meter',
 		'$(local:channel_name)\n\n\n$(local:current_volume)',
 		[{ actionId: 'preset_adjust_fader', options: { ...localTargetBinding, unit: 'db', amount: -1 } }],
@@ -344,13 +344,14 @@ export function UpdatePresets(self: ModuleInstance): void {
 			},
 		],
 		[
-			layeredStateFeedback(
-				'preset_state',
-				{ ...localTargetBinding, stateType: 'mute' },
-				tmCyanDark,
-				tmCyan,
-				'$(local:channel_name)\n\n\nMUTED',
-			),
+			{
+				feedbackId: 'preset_state',
+				options: { ...localTargetBinding, stateType: 'mute' },
+				styleOverrides: [
+					{ elementId: 'label', elementProperty: 'color', override: fixedValue(tmRed) },
+					{ elementId: 'label', elementProperty: 'text', override: fixedValue('$(local:channel_name)\n\n\nMUTED') },
+				],
+			},
 		],
 		['input', 'playback', 'output', 'submix', 'fader', 'volume', 'level', 'mute', 'vu', 'meter'],
 		[
@@ -360,6 +361,10 @@ export function UpdatePresets(self: ModuleInstance): void {
 		],
 		gaugeFontSize,
 	)
+	presets['fader-vu-encoder'] = {
+		...faderVu,
+		elements: faderVu.elements.map((element) => (element.id === 'background' ? { ...element, opacity: 0 } : element)),
+	}
 	if (outputs.length > 0) {
 		presets['main-fader-encoder'] = encoder(
 			'Main output fader',

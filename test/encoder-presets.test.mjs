@@ -207,3 +207,20 @@ test('VU encoder resolves meters and fader line from its shared target and rotat
 	const gauges = encoder.preset.elements.filter((element) => element.type === 'gauge').map((element) => element.id)
 	assert.deepEqual(gauges, ['vu-left', 'vu-right', 'vu-fader'])
 })
+
+test('VU encoder has a transparent background and shows MUTED in red without changing the background', () => {
+	const encoder = createEncoder('fader-vu-encoder')
+	const background = encoder.preset.elements.find((element) => element.id === 'background')
+	assert.equal(background.opacity, 0)
+	const [mute] = encoder.preset.feedbacks
+	assert.equal(mute.options.stateType, 'mute')
+	assert.deepEqual(
+		mute.styleOverrides.map((override) => [override.elementId, override.elementProperty]),
+		[
+			['label', 'color'],
+			['label', 'text'],
+		],
+	)
+	assert.equal(mute.styleOverrides[0].override.value, 0xff391f)
+	assert.match(mute.styleOverrides[1].override.value, /MUTED$/)
+})
