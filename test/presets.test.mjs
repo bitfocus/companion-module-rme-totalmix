@@ -244,6 +244,7 @@ test('preset catalog is concise and includes the first-priority controls', () =>
 		'input-gain-encoder',
 		'input-pan-encoder',
 		'fader-encoder',
+		'fader-vu-encoder',
 		'main-fader-encoder',
 	])
 	assert.equal(self.presets['input-1-solo'].name, 'Toggle hardware input PFL')

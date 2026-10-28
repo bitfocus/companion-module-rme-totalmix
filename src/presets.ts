@@ -11,6 +11,7 @@ import {
 } from '@companion-module/base'
 import type ModuleInstance from './main.js'
 import type { ModuleSchema } from './main.js'
+import { dbToNormalized } from './protocol/fader-curve.js'
 
 const white = combineRgb(255, 255, 255)
 const tmDark = combineRgb(20, 27, 31)
@@ -22,6 +23,9 @@ const tmOrangeDark = combineRgb(91, 47, 23)
 const tmRed = combineRgb(255, 57, 31)
 const tmRedDark = combineRgb(96, 17, 12)
 const tmBlue = combineRgb(52, 92, 115)
+const vuGreen = combineRgb(40, 200, 80)
+const vuYellow = combineRgb(240, 210, 40)
+const vuBlue = combineRgb(40, 140, 255)
 const simpleFontSize = '14'
 const layeredFontSize = 25
 const gaugeFontSize = 20
@@ -67,6 +71,39 @@ function levelRingGauge(id: string, name: string, variableName: string): Layered
 		trackStyle: 'transparent',
 		trackAmount: 0,
 	}
+}
+
+// Values are 0–1 on TotalMix's fader curve, so a meter reaching the fader line means level equals fader dB.
+function vuGauge(id: string, name: string, y: number, height: number, variableName: string, marker: boolean) {
+	return {
+		id,
+		name,
+		type: 'gauge',
+		enabled: true,
+		x: 6,
+		y,
+		width: 88,
+		height,
+		value: { isExpression: true, value: `$(local:${variableName})` },
+		min: 0,
+		max: 1,
+		origin: 0,
+		symmetric: false,
+		orientation: 'horizontal',
+		reverse: false,
+		fillEnabled: !marker,
+		multiColour: !marker,
+		stops: [
+			{ value: 0, color: vuGreen, gradient: true },
+			{ value: dbToNormalized(-18), color: vuYellow, gradient: true },
+			{ value: dbToNormalized(-3), color: tmRed, gradient: true },
+		],
+		markerEnabled: marker,
+		markerColor: vuBlue,
+		markerWidth: 3,
+		trackStyle: marker ? 'transparent' : 'dimmed',
+		trackAmount: marker ? 0 : 25,
+	} satisfies LayeredPreset['elements'][number]
 }
 
 function layeredStateFeedback(
@@ -259,6 +296,68 @@ export function UpdatePresets(self: ModuleInstance): void {
 		],
 		['input', 'playback', 'output', 'submix', 'fader', 'volume', 'level', 'mute'],
 		[],
+		gaugeFontSize,
+	)
+	presets['fader-vu-encoder'] = encoder(
+		'Fader + VU meter',
+		'$(local:channel_name)\n\n\n$(local:current_volume)',
+		[{ actionId: 'preset_adjust_fader', options: { ...localTargetBinding, unit: 'db', amount: -1 } }],
+		[{ actionId: 'preset_adjust_fader', options: { ...localTargetBinding, unit: 'db', amount: 1 } }],
+		[{ actionId: 'preset_set_mute', options: { ...localTargetBinding, operation: 'toggle' } }],
+		[
+			{
+				variableType: 'feedback',
+				variableName: 'target',
+				headline: 'Target',
+				feedbackId: 'mixer_target',
+				options: baseInputTarget,
+			},
+			{
+				variableType: 'feedback',
+				variableName: 'channel_name',
+				feedbackId: 'preset_value',
+				options: { ...localTargetBinding, valueType: 'channel_name_gauge' },
+			},
+			{
+				variableType: 'feedback',
+				variableName: 'current_volume',
+				feedbackId: 'preset_value',
+				options: { ...localTargetBinding, valueType: 'fader_db' },
+			},
+			{
+				variableType: 'feedback',
+				variableName: 'fader_pos',
+				feedbackId: 'preset_value',
+				options: { ...localTargetBinding, valueType: 'fader_normalized' },
+			},
+			{
+				variableType: 'feedback',
+				variableName: 'level_l',
+				feedbackId: 'preset_value',
+				options: { ...localTargetBinding, valueType: 'level_left' },
+			},
+			{
+				variableType: 'feedback',
+				variableName: 'level_r',
+				feedbackId: 'preset_value',
+				options: { ...localTargetBinding, valueType: 'level_right' },
+			},
+		],
+		[
+			layeredStateFeedback(
+				'preset_state',
+				{ ...localTargetBinding, stateType: 'mute' },
+				tmCyanDark,
+				tmCyan,
+				'$(local:channel_name)\n\n\nMUTED',
+			),
+		],
+		['input', 'playback', 'output', 'submix', 'fader', 'volume', 'level', 'mute', 'vu', 'meter'],
+		[
+			vuGauge('vu-left', 'Level left', 31, 13, 'level_l', false),
+			vuGauge('vu-right', 'Level right', 47, 13, 'level_r', false),
+			vuGauge('vu-fader', 'Fader position', 28, 35, 'fader_pos', true),
+		],
 		gaugeFontSize,
 	)
 	if (outputs.length > 0) {
@@ -455,7 +554,7 @@ export function UpdatePresets(self: ModuleInstance): void {
 		],
 	)
 	if (presets['input-gain-encoder']) encoders.push('input-gain-encoder')
-	encoders.push('input-pan-encoder', 'fader-encoder')
+	encoders.push('input-pan-encoder', 'fader-encoder', 'fader-vu-encoder')
 	if (presets['main-fader-encoder']) encoders.push('main-fader-encoder')
 
 	presets['input-1-mute'] = simpleButton(
