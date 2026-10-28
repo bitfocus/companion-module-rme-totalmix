@@ -372,7 +372,8 @@ export function UpdatePresets(self: ModuleInstance): void {
 		width: 100,
 		height,
 		text,
-		fontsize: gaugeFontSize,
+		// fontsize is a percentage of the element height; keep the same on-button size as the full-height labels.
+		fontsize: Math.round((gaugeFontSize * 100) / height),
 		fontsizeAllowShrink: false,
 		color,
 		outlineColor: black,

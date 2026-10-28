@@ -291,7 +291,8 @@ test('preset catalog is concise and includes the first-priority controls', () =>
 			const label = preset.elements.find((element) => element.id === 'label')
 			const usesCompactEncoderText =
 				preset.name === 'Fader' || preset.elements.some((element) => element.type === 'gauge')
-			assert.equal(label.fontsize, usesCompactEncoderText ? 20 : 25)
+			// fontsize is a percentage of the element height, so compare the size relative to the whole button.
+			assert.equal(Math.round((label.fontsize * label.height) / 100), usesCompactEncoderText ? 20 : 25)
 			assert.equal(label.fontsizeAllowShrink, false)
 		}
 	}
