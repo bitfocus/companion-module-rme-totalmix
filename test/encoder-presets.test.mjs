@@ -14,6 +14,30 @@ function assertOscWrite(sent, address, value) {
 	assert.ok(Math.abs(sent[0].args[0] - value) < 1e-7)
 }
 
+function createFeedbacks() {
+	const controller = new TotalMixController(async () => undefined, {
+		protocolMode: 'global',
+		bankSize: 48,
+		syncTimeoutMs: 100,
+	})
+	const self = {
+		config: { protocolMode: 'global' },
+		profile: firefaceUfxII,
+		controller,
+		getChoiceChannels: () => [],
+		setFeedbackDefinitions: (definitions) => (self.feedbacks = definitions),
+		registerFeedbackChannel: () => undefined,
+		registerFeedbackRoute: () => undefined,
+		registerFeedbackOutput: () => undefined,
+		registerChannelParameterFeedback: () => undefined,
+	}
+	UpdateFeedbacks(self)
+	return {
+		controller,
+		value: (target, valueType) => self.feedbacks.preset_value.callback({ options: { target, valueType } }),
+	}
+}
+
 function createEncoder(presetId) {
 	const sent = []
 	const controller = new TotalMixController(async (address, ...args) => sent.push({ address, args }), {
@@ -136,4 +160,33 @@ test('pan encoder preserves the pan-centered state selector and follows a change
 	encoder.refresh()
 	await encoder.rotate('right')
 	assertOscWrite(encoder.sent, '/mix/in/1/2/balpan', 0.05)
+})
+
+test('preset_value exposes normalized fader and stereo levels for a submix target', () => {
+	const { controller, value } = createFeedbacks()
+	controller.handleMessage({ address: '/input/14/stereo', args: [1] })
+	controller.handleMessage({ address: '/mix/in/14/2/faderlin', args: [dbToNormalized(-6)] })
+	controller.handleMessage({ address: '/level/in/14', args: [-12] })
+	controller.handleMessage({ address: '/level/in/15', args: [-30] })
+	assert.ok(Math.abs(value('input:14:2', 'fader_normalized') - dbToNormalized(-6)) < 1e-9)
+	assert.ok(Math.abs(value('input:14:2', 'level_left') - dbToNormalized(-12)) < 1e-9)
+	assert.ok(Math.abs(value('input:14:2', 'level_right') - dbToNormalized(-30)) < 1e-9)
+})
+
+test('preset_value levels are 0 before data and mirror left on mono channels', () => {
+	const { controller, value } = createFeedbacks()
+	assert.equal(value('input:0:2', 'level_left'), 0)
+	assert.equal(value('input:0:2', 'fader_normalized'), 0)
+	controller.handleMessage({ address: '/level/in/0', args: [-20] })
+	controller.handleMessage({ address: '/level/in/1', args: [-50] })
+	assert.ok(value('input:0:2', 'level_left') > 0)
+	assert.equal(value('input:0:2', 'level_right'), value('input:0:2', 'level_left'))
+})
+
+test('preset_value reads output targets from the output channel', () => {
+	const { controller, value } = createFeedbacks()
+	controller.handleMessage({ address: '/output/2/faderlin', args: [dbToNormalized(-10)] })
+	controller.handleMessage({ address: '/level/out/2', args: [-8] })
+	assert.ok(Math.abs(value('output:2', 'fader_normalized') - dbToNormalized(-10)) < 1e-9)
+	assert.ok(Math.abs(value('output:2', 'level_left') - dbToNormalized(-8)) < 1e-9)
 })
