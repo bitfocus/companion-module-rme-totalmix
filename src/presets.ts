@@ -14,6 +14,7 @@ import type { ModuleSchema } from './main.js'
 import { dbToNormalized } from './protocol/fader-curve.js'
 
 const white = combineRgb(255, 255, 255)
+const black = combineRgb(0, 0, 0)
 const tmDark = combineRgb(20, 27, 31)
 const tmText = combineRgb(145, 177, 193)
 const tmCyan = combineRgb(0, 205, 215)
@@ -300,7 +301,7 @@ export function UpdatePresets(self: ModuleInstance): void {
 	)
 	const faderVu = encoder(
 		'Fader + VU meter',
-		'$(local:channel_name)\n\n\n$(local:current_volume)',
+		'$(local:channel_name)',
 		[{ actionId: 'preset_adjust_fader', options: { ...localTargetBinding, unit: 'db', amount: -1 } }],
 		[{ actionId: 'preset_adjust_fader', options: { ...localTargetBinding, unit: 'db', amount: 1 } }],
 		[{ actionId: 'preset_set_mute', options: { ...localTargetBinding, operation: 'toggle' } }],
@@ -348,8 +349,8 @@ export function UpdatePresets(self: ModuleInstance): void {
 				feedbackId: 'preset_state',
 				options: { ...localTargetBinding, stateType: 'mute' },
 				styleOverrides: [
-					{ elementId: 'label', elementProperty: 'color', override: fixedValue(tmRed) },
-					{ elementId: 'label', elementProperty: 'text', override: fixedValue('$(local:channel_name)\n\n\nMUTED') },
+					{ elementId: 'value', elementProperty: 'enabled', override: fixedValue(false) },
+					{ elementId: 'muted', elementProperty: 'enabled', override: fixedValue(true) },
 				],
 			},
 		],
@@ -361,9 +362,33 @@ export function UpdatePresets(self: ModuleInstance): void {
 		],
 		gaugeFontSize,
 	)
+	// Separate name / value / MUTED texts so only MUTED turns red; white with black outline over a transparent background.
+	const vuText = (id: string, text: string, y: number, height: number, color: number, enabled = true) => ({
+		id,
+		type: 'text' as const,
+		enabled,
+		x: 0,
+		y,
+		width: 100,
+		height,
+		text,
+		fontsize: gaugeFontSize,
+		fontsizeAllowShrink: false,
+		color,
+		outlineColor: black,
+		halign: 'center' as const,
+		valign: 'center' as const,
+	})
 	presets['fader-vu-encoder'] = {
 		...faderVu,
-		elements: faderVu.elements.map((element) => (element.id === 'background' ? { ...element, opacity: 0 } : element)),
+		elements: [
+			...faderVu.elements
+				.filter((element) => element.id !== 'label')
+				.map((element) => (element.id === 'background' ? { ...element, opacity: 0 } : element)),
+			vuText('label', '$(local:channel_name)', 0, 28, white),
+			vuText('value', '$(local:current_volume)', 66, 32, white),
+			vuText('muted', 'MUTED', 66, 32, tmRed, false),
+		],
 	}
 	if (outputs.length > 0) {
 		presets['main-fader-encoder'] = encoder(

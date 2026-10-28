@@ -212,15 +212,25 @@ test('VU encoder has a transparent background and shows MUTED in red without cha
 	const encoder = createEncoder('fader-vu-encoder')
 	const background = encoder.preset.elements.find((element) => element.id === 'background')
 	assert.equal(background.opacity, 0)
+	const text = Object.fromEntries(
+		encoder.preset.elements.filter((element) => element.type === 'text').map((element) => [element.id, element]),
+	)
+	assert.deepEqual(Object.keys(text).sort(), ['label', 'muted', 'value'])
+	assert.equal(text.label.text, '$(local:channel_name)')
+	assert.equal(text.value.text, '$(local:current_volume)')
+	assert.equal(text.muted.text, 'MUTED')
+	for (const element of Object.values(text)) assert.equal(element.outlineColor, 0x000000)
+	assert.equal(text.label.color, 0xffffff)
+	assert.equal(text.value.color, 0xffffff)
+	assert.equal(text.muted.color, 0xff391f)
+	assert.equal(text.muted.enabled, false)
 	const [mute] = encoder.preset.feedbacks
 	assert.equal(mute.options.stateType, 'mute')
 	assert.deepEqual(
-		mute.styleOverrides.map((override) => [override.elementId, override.elementProperty]),
+		mute.styleOverrides.map((override) => [override.elementId, override.elementProperty, override.override.value]),
 		[
-			['label', 'color'],
-			['label', 'text'],
+			['value', 'enabled', false],
+			['muted', 'enabled', true],
 		],
 	)
-	assert.equal(mute.styleOverrides[0].override.value, 0xff391f)
-	assert.match(mute.styleOverrides[1].override.value, /MUTED$/)
 })
