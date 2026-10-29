@@ -35,6 +35,11 @@ function unknown<T>(): ValueState<T> {
 	return { quality: 'unknown', updatedAt: 0 }
 }
 
+// A value-only update (e.g. TotalMix faderlin) keeps the old display text only while the value is unchanged.
+function keptDisplay(current: ValueState<number>, value: number): string | undefined {
+	return current.value === value ? current.display : undefined
+}
+
 export class TotalMixStateStore {
 	private readonly routes = new Map<string, ValueState<number>>()
 	private readonly outputs = new Map<string, ValueState<number>>()
@@ -82,7 +87,7 @@ export class TotalMixStateStore {
 		this.routes.set(routeKey(target), {
 			value,
 			quality,
-			display: display ?? this.getRoute(target).display,
+			display: display ?? keptDisplay(this.getRoute(target), value),
 			updatedAt: Date.now(),
 		})
 		this.emit()
@@ -102,7 +107,7 @@ export class TotalMixStateStore {
 		this.outputs.set(outputKey(index), {
 			value,
 			quality,
-			display: display ?? this.getOutput(index).display,
+			display: display ?? keptDisplay(this.getOutput(index), value),
 			updatedAt: Date.now(),
 		})
 		this.emit()
