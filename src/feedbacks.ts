@@ -10,6 +10,7 @@ import {
 import { asIndex, asNumber, outputChoices, routeFromOptions, sourceChoices, sourceFromOptions } from './options.js'
 import { dbToNormalized, formatDb, normalizedToDb } from './protocol/fader-curve.js'
 import type { FaderUnit } from './protocol/controller.js'
+import { faderAdjustedRecently } from './state/fader-peek.js'
 
 type SourceOptions = { source: string }
 type RouteOptions = SourceOptions & { output: number }
@@ -150,13 +151,17 @@ export type FeedbacksSchema = {
 				| 'fader_normalized'
 				| 'level_left'
 				| 'level_right'
+				| 'level_db'
 				| 'gain'
 				| 'gain_normalized'
 				| 'pan'
 				| 'pan_display'
 		}
 	}
-	preset_state: { type: 'boolean'; options: { target: string; stateType: 'mute' | 'autoset' | 'pan_centered' } }
+	preset_state: {
+		type: 'boolean'
+		options: { target: string; stateType: 'mute' | 'autoset' | 'pan_centered' | 'muted_fader_adjusted' }
+	}
 	channel_level: { type: 'value'; options: ChannelRowOptions & { side: 'left' | 'right' } }
 	channel_level_threshold: {
 		type: 'boolean'
@@ -294,6 +299,7 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			{ id: 'fader_normalized', label: 'Normalized fader position' },
 			{ id: 'level_left', label: 'Normalized level (left)' },
 			{ id: 'level_right', label: 'Normalized level (right)' },
+			{ id: 'level_db', label: 'Level (louder side, dB)' },
 			{ id: 'gain', label: 'Input gain' },
 			{ id: 'gain_normalized', label: 'Normalized input gain' },
 			{ id: 'pan', label: 'Pan/balance value' },
@@ -309,6 +315,7 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			{ id: 'mute', label: 'Mute' },
 			{ id: 'autoset', label: 'AutoSet' },
 			{ id: 'pan_centered', label: 'Pan centered' },
+			{ id: 'muted_fader_adjusted', label: 'Muted and fader just adjusted' },
 		],
 	}
 	const controlRoomOption = {
@@ -952,19 +959,28 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 						return state.value === undefined ? '' : state.display || formatDb(normalizedToDb(state.value))
 					}
 					case 'level_left':
-					case 'level_right': {
-						let channel = channelTarget
-						let side: 'left' | 'right' = options.valueType === 'level_right' ? 'right' : 'left'
-						if (globalOsc && side === 'right') {
-							// Global OSC sends one level per channel; a stereo pair's right side is the next index.
-							self.registerChannelParameterFeedback(channelTarget, 'stereo')
-							const stereo = self.controller.state.getChannelParameter<boolean>(channelTarget, 'stereo').value === true
-							if (stereo) channel = { ...channelTarget, index: channelTarget.index + 1 }
-							side = 'left'
+					case 'level_right':
+					case 'level_db': {
+						const sideDb = (requested: 'left' | 'right') => {
+							let channel = channelTarget
+							let side = requested
+							if (globalOsc && side === 'right') {
+								// Global OSC sends one level per channel; a stereo pair's right side is the next index.
+								self.registerChannelParameterFeedback(channelTarget, 'stereo')
+								const stereo =
+									self.controller.state.getChannelParameter<boolean>(channelTarget, 'stereo').value === true
+								if (stereo) channel = { ...channelTarget, index: channelTarget.index + 1 }
+								side = 'left'
+							}
+							self.registerFeedbackChannel(channel, side === 'right' ? 'levelRight' : 'levelLeft')
+							const state = self.controller.state.getChannel(channel)
+							return channelLevelDb(side === 'right' ? state.levelRight : state.levelLeft, globalOsc)
 						}
-						self.registerFeedbackChannel(channel, side === 'right' ? 'levelRight' : 'levelLeft')
-						const state = self.controller.state.getChannel(channel)
-						const db = channelLevelDb(side === 'right' ? state.levelRight : state.levelLeft, globalOsc)
+						if (options.valueType === 'level_db') {
+							const dbs = [sideDb('left'), sideDb('right')].filter((db) => db !== undefined)
+							return dbs.length === 0 ? '' : formatDb(Math.max(...dbs))
+						}
+						const db = sideDb(options.valueType === 'level_right' ? 'right' : 'left')
 						return db === undefined ? 0 : dbToNormalized(db)
 					}
 					case 'gain': {
@@ -1033,14 +1049,18 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 					self.registerChannelParameterFeedback(inputTarget, 'autoset')
 					return self.controller.state.getChannelParameter<boolean>(inputTarget, 'autoset').value === true
 				}
+				let muted: boolean
 				if (target.row === 'output') {
 					const outputTarget = { bus: 'output' as const, index: target.output }
 					self.registerChannelParameterFeedback(outputTarget, 'mute')
-					return self.controller.state.getChannelParameter<boolean>(outputTarget, 'mute').value === true
+					muted = self.controller.state.getChannelParameter<boolean>(outputTarget, 'mute').value === true
+				} else {
+					const channelTarget = { bus: target.row, index: target.source }
+					self.registerFeedbackChannel(channelTarget, 'mute')
+					muted = self.controller.state.getChannel(channelTarget).mute.value === true
 				}
-				const channelTarget = { bus: target.row, index: target.source }
-				self.registerFeedbackChannel(channelTarget, 'mute')
-				return self.controller.state.getChannel(channelTarget).mute.value === true
+				if (options.stateType === 'muted_fader_adjusted') return muted && faderAdjustedRecently(options.target)
+				return muted
 			},
 		},
 		channel_level: {

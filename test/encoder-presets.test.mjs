@@ -40,6 +40,7 @@ function createFeedbacks() {
 
 function createEncoder(presetId) {
 	const sent = []
+	const checks = []
 	const controller = new TotalMixController(async (address, ...args) => sent.push({ address, args }), {
 		protocolMode: 'global',
 		bankSize: 48,
@@ -63,6 +64,7 @@ function createEncoder(presetId) {
 		registerFeedbackOutput: () => undefined,
 		registerChannelParameterFeedback: () => undefined,
 		runCommand: async (operation) => operation(),
+		checkFeedbacks: (...ids) => checks.push(ids),
 	}
 	UpdateActions(self)
 	UpdateFeedbacks(self)
@@ -90,7 +92,9 @@ function createEncoder(presetId) {
 		controller,
 		locals,
 		sent,
+		checks,
 		preset,
+		state: (target, stateType) => self.feedbacks.preset_state.callback({ options: { target, stateType } }),
 		refresh() {
 			for (const variable of preset.localVariables) {
 				const definition = self.feedbacks[variable.feedbackId]
@@ -105,6 +109,12 @@ function createEncoder(presetId) {
 		},
 		async rotate(direction) {
 			for (const action of preset.steps[0][`rotate_${direction}`]) {
+				const definition = self.actions[action.actionId]
+				await definition.callback({ options: resolveOptions(definition, action.options) })
+			}
+		},
+		async press() {
+			for (const action of preset.steps[0].down) {
 				const definition = self.actions[action.actionId]
 				await definition.callback({ options: resolveOptions(definition, action.options) })
 			}
@@ -183,6 +193,18 @@ test('preset_value levels are 0 before data and mirror left on mono channels', (
 	assert.equal(value('input:0:2', 'level_right'), value('input:0:2', 'level_left'))
 })
 
+test('preset_value level_db shows the louder side of a stereo pair as dB text', () => {
+	const { controller, value } = createFeedbacks()
+	assert.equal(value('input:14:2', 'level_db'), '')
+	controller.handleMessage({ address: '/input/14/stereo', args: [1] })
+	controller.handleMessage({ address: '/level/in/14', args: [-30] })
+	controller.handleMessage({ address: '/level/in/15', args: [-12.34] })
+	assert.equal(value('input:14:2', 'level_db'), '-12.3 dB')
+	controller.handleMessage({ address: '/level/in/14', args: [-90] })
+	controller.handleMessage({ address: '/level/in/15', args: [-90] })
+	assert.equal(value('input:14:2', 'level_db'), '-∞ dB')
+})
+
 test('preset_value reads output targets from the output channel', () => {
 	const { controller, value } = createFeedbacks()
 	controller.handleMessage({ address: '/output/2/faderlin', args: [dbToNormalized(-10)] })
@@ -202,10 +224,19 @@ test('VU encoder resolves meters and fader line from its shared target and rotat
 	assert.ok(Math.abs(encoder.locals.fader_pos - dbToNormalized(-6)) < 1e-9)
 	assert.ok(Math.abs(encoder.locals.level_l - dbToNormalized(-12)) < 1e-9)
 	assert.equal(encoder.locals.level_r, encoder.locals.level_l)
+	assert.equal(encoder.locals.current_level, '-12.0 dB')
 	await encoder.rotate('left')
 	assertOscWrite(encoder.sent, '/mix/in/0/2/faderlin', dbToNormalized(-7))
-	const gauges = encoder.preset.elements.filter((element) => element.type === 'gauge').map((element) => element.id)
-	assert.deepEqual(gauges, ['vu-left', 'vu-right', 'vu-fader'])
+	const gauges = encoder.preset.elements.filter((element) => element.type === 'gauge')
+	assert.deepEqual(
+		gauges.map((element) => element.id),
+		['vu-left', 'vu-right', 'vu-fader-outline', 'vu-fader'],
+	)
+	// A wider black marker drawn first outlines the blue fader line so it stays visible over the bars.
+	const [outline, line] = gauges.slice(2)
+	assert.equal(outline.markerColor, 0x000000)
+	assert.ok(outline.markerWidth > line.markerWidth)
+	assert.deepEqual([outline.y, outline.height, outline.value], [line.y, line.height, line.value])
 })
 
 test('VU encoder has a transparent background and shows MUTED in red without changing the background', () => {
@@ -215,10 +246,39 @@ test('VU encoder has a transparent background and shows MUTED in red without cha
 	const text = Object.fromEntries(
 		encoder.preset.elements.filter((element) => element.type === 'text').map((element) => [element.id, element]),
 	)
-	assert.deepEqual(Object.keys(text).sort(), ['label', 'muted', 'value'])
+	assert.deepEqual(Object.keys(text).sort(), ['label', 'level', 'muted', 'muted-value', 'value'])
+	// While muted, a dial step briefly swaps MUTED for the fader value: same place and size, white.
+	const peek = text['muted-value']
+	assert.equal(peek.text, '$(local:current_volume)')
+	assert.equal(peek.enabled, false)
+	assert.equal(peek.color, 0xffffff)
+	assert.equal(peek.outlineColor, 0x000000)
+	for (const key of ['x', 'y', 'width', 'height', 'fontsize', 'halign']) assert.equal(peek[key], text.muted[key], key)
+	const adjusted = encoder.preset.feedbacks[1]
+	assert.equal(adjusted.feedbackId, 'preset_state')
+	assert.equal(adjusted.options.stateType, 'muted_fader_adjusted')
+	assert.deepEqual(
+		adjusted.styleOverrides.map((override) => [override.elementId, override.elementProperty, override.override.value]),
+		[
+			['muted', 'enabled', false],
+			['muted-value', 'enabled', true],
+		],
+	)
 	assert.equal(text.label.text, '$(local:channel_name)')
 	assert.equal(text.value.text, '$(local:current_volume)')
+	assert.equal(text.level.text, '$(local:current_level)')
 	assert.equal(text.muted.text, 'MUTED')
+	// Bottom row: live level on the left, fader dB (or MUTED) on the right.
+	assert.equal(text.level.halign, 'left')
+	assert.equal(text.value.halign, 'right')
+	// MUTED replaces the whole bottom row, centred.
+	assert.deepEqual([text.muted.x, text.muted.width, text.muted.halign], [0, 100, 'center'])
+	assert.equal(text.level.y, text.value.y)
+	assert.equal(text.level.color, 0xffffff)
+	// Channel name uses the larger standard size; bottom-row values stay compact. fontsize is % of element height.
+	const effectiveSize = (element) => Math.round((element.fontsize * element.height) / 100)
+	assert.equal(effectiveSize(text.label), 25)
+	assert.equal(effectiveSize(text.value), 20)
 	for (const element of Object.values(text)) assert.equal(element.outlineColor, 0x000000)
 	assert.equal(text.label.color, 0xffffff)
 	assert.equal(text.value.color, 0xffffff)
@@ -230,7 +290,262 @@ test('VU encoder has a transparent background and shows MUTED in red without cha
 		mute.styleOverrides.map((override) => [override.elementId, override.elementProperty, override.override.value]),
 		[
 			['value', 'enabled', false],
+			['level', 'enabled', false],
 			['muted', 'enabled', true],
+			// Faded, red-hatched bars read as "silenced" while the fader line stays fully visible.
+			['vu-left', 'opacity', 40],
+			['vu-right', 'opacity', 40],
+			['mute-hatch', 'enabled', true],
 		],
 	)
+	const ids = encoder.preset.elements.map((element) => element.id)
+	const hatch = encoder.preset.elements.find((element) => element.id === 'mute-hatch')
+	assert.equal(hatch.type, 'group')
+	assert.equal(hatch.enabled, false)
+	// Drawn over the bars but under the fader line.
+	assert.ok(ids.indexOf('vu-right') < ids.indexOf('mute-hatch'))
+	assert.ok(ids.indexOf('mute-hatch') < ids.indexOf('vu-fader-outline'))
+	assert.ok(hatch.children.length >= 6)
+	for (const line of hatch.children) {
+		assert.equal(line.type, 'line')
+		assert.equal(line.borderColor, 0xff391f)
+		// Stays inside the bar area (x 6–94, y 31–60).
+		for (const x of [line.fromX, line.toX]) assert.ok(x >= 6 && x <= 94)
+		for (const y of [line.fromY, line.toY]) assert.ok(y >= 31 && y <= 60)
+	}
+})
+
+// Each muted-peek test starts its mocked clock a minute after the previous one, so marks from other tests are stale.
+let peekClock = Date.now() + 3_600_000
+function mockPeekClock(t) {
+	peekClock += 60_000
+	t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: peekClock })
+}
+
+test('muted_fader_adjusted is true only while muted within 700 ms of a dial step', async (t) => {
+	mockPeekClock(t)
+	const encoder = createEncoder('fader-vu-encoder')
+	// A known fader value lets the dial step write immediately instead of syncing first.
+	encoder.controller.handleMessage({ address: '/mix/in/0/2/faderlin', args: [dbToNormalized(-10)] })
+	encoder.controller.handleMessage({ address: '/input/0/mute', args: [1] })
+	encoder.refresh()
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), false)
+	await encoder.rotate('right')
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), true)
+	// Through the preset's own feedbacks and local target binding: [mute, muted_fader_adjusted].
+	assert.deepEqual(encoder.refresh(), [true, true])
+	t.mock.timers.tick(699)
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), true)
+	assert.equal(encoder.checks.length, 0)
+	t.mock.timers.tick(11)
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), false)
+	assert.deepEqual(encoder.checks, [['preset_state']])
+})
+
+test('rapid dial turns keep the muted fader value visible until 700 ms after the last step', async (t) => {
+	mockPeekClock(t)
+	const encoder = createEncoder('fader-vu-encoder')
+	// A known fader value lets the dial step write immediately instead of syncing first.
+	encoder.controller.handleMessage({ address: '/mix/in/0/2/faderlin', args: [dbToNormalized(-10)] })
+	encoder.controller.handleMessage({ address: '/input/0/mute', args: [1] })
+	encoder.refresh()
+	await encoder.rotate('right')
+	t.mock.timers.tick(500)
+	await encoder.rotate('right')
+	t.mock.timers.tick(500)
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), true)
+	t.mock.timers.tick(200)
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), false)
+})
+
+test('unmuted dial turns never report muted_fader_adjusted', async (t) => {
+	mockPeekClock(t)
+	const encoder = createEncoder('fader-vu-encoder')
+	// A known fader value lets the dial step write immediately instead of syncing first.
+	encoder.controller.handleMessage({ address: '/mix/in/0/2/faderlin', args: [dbToNormalized(-10)] })
+	encoder.refresh()
+	await encoder.rotate('right')
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), false)
+})
+
+test('a dial step on one target does not affect another muted target', async (t) => {
+	mockPeekClock(t)
+	const encoder = createEncoder('fader-vu-encoder')
+	// A known fader value lets the dial step write immediately instead of syncing first.
+	encoder.controller.handleMessage({ address: '/mix/in/0/2/faderlin', args: [dbToNormalized(-10)] })
+	encoder.controller.handleMessage({ address: '/input/1/mute', args: [1] })
+	encoder.refresh()
+	await encoder.rotate('right')
+	assert.equal(encoder.state('input:1:2', 'muted_fader_adjusted'), false)
+})
+
+test('fader dB follows a TotalMix-side linear fader change after a dial step', async () => {
+	const encoder = createEncoder('fader-vu-encoder')
+	encoder.controller.handleMessage({ address: '/mix/in/0/2/faderlin', args: [dbToNormalized(-10)] })
+	encoder.refresh()
+	await encoder.rotate('right')
+	encoder.refresh()
+	assert.equal(encoder.locals.current_volume, '-9.0 dB')
+	// TotalMix with "Send faders in linear scale" reports a mouse move only as faderlin.
+	encoder.controller.handleMessage({ address: '/mix/in/0/2/faderlin', args: [dbToNormalized(-20)] })
+	encoder.refresh()
+	assert.equal(encoder.locals.current_volume, '-20.0 dB')
+})
+
+test('output fader dB follows a TotalMix-side linear fader change after a write', async () => {
+	const encoder = createEncoder('main-fader-encoder')
+	encoder.controller.handleMessage({ address: '/output/2/faderlin', args: [dbToNormalized(-10)] })
+	encoder.refresh()
+	await encoder.rotate('right')
+	encoder.controller.handleMessage({ address: '/output/2/faderlin', args: [dbToNormalized(-20)] })
+	encoder.refresh()
+	assert.equal(encoder.locals.current_volume, '-20.0 dB')
+})
+
+const buttonFaders = {
+	'fader-button-vertical-top': { orientation: 'vertical', range: [0.5, 1], step: 1 },
+	'fader-button-vertical-bottom': { orientation: 'vertical', range: [0, 0.5], step: -1 },
+	'fader-button-horizontal-left': { orientation: 'horizontal', range: [0, 0.5], step: -1 },
+	'fader-button-horizontal-right': { orientation: 'horizontal', range: [0.5, 1], step: 1 },
+}
+const element = (preset, id) => preset.elements.find((item) => item.id === id)
+
+test('button fader halves split the meter range at 0.5 and meet at the seam', () => {
+	for (const [id, expected] of Object.entries(buttonFaders)) {
+		const { preset } = createEncoder(id)
+		for (const gaugeId of ['vu-left', 'vu-right', 'vu-fader-outline', 'vu-fader']) {
+			const gauge = element(preset, gaugeId)
+			assert.equal(gauge.type, 'gauge', `${id} ${gaugeId}`)
+			assert.deepEqual([gauge.min, gauge.max], expected.range, `${id} ${gaugeId}`)
+			assert.equal(gauge.orientation, expected.orientation, `${id} ${gaugeId}`)
+		}
+	}
+	const bar = (id) => element(createEncoder(id).preset, 'vu-left')
+	const [top, bottom] = [bar('fader-button-vertical-top'), bar('fader-button-vertical-bottom')]
+	assert.equal(top.height, bottom.height)
+	assert.equal(top.y + top.height, 100)
+	assert.equal(bottom.y, 0)
+	const [left, right] = [bar('fader-button-horizontal-left'), bar('fader-button-horizontal-right')]
+	assert.equal(left.width, right.width)
+	assert.equal(left.x + left.width, 100)
+	assert.equal(right.x, 0)
+})
+
+test('button fader keys step ±1 dB and repeat while held', async () => {
+	for (const [id, expected] of Object.entries(buttonFaders)) {
+		const encoder = createEncoder(id)
+		encoder.controller.handleMessage({ address: '/mix/in/0/2/faderlin', args: [dbToNormalized(-10)] })
+		encoder.refresh()
+		await encoder.press()
+		assertOscWrite(encoder.sent, '/mix/in/0/2/faderlin', dbToNormalized(-10 + expected.step))
+		const step = encoder.preset.steps[0]
+		const durations = Object.keys(step)
+			.filter((key) => /^\d+$/.test(key))
+			.map(Number)
+		assert.deepEqual(
+			durations,
+			Array.from({ length: 18 }, (_, index) => 400 + index * 150),
+			id,
+		)
+		for (const duration of durations) {
+			assert.equal(step[duration].options.runWhileHeld, true)
+			assert.deepEqual(
+				step[duration].actions.map((action) => [action.actionId, action.options.amount]),
+				[['preset_adjust_fader', expected.step]],
+			)
+		}
+	}
+})
+
+test('button fader keys split name, fader dB and level dB between the two keys', () => {
+	const texts = {
+		'fader-button-vertical-top': { label: '$(local:channel_name)', value: '$(local:current_volume)' },
+		'fader-button-vertical-bottom': { label: '$(local:current_level)' },
+		'fader-button-horizontal-left': { label: '$(local:channel_name)', level: '$(local:current_level)' },
+		'fader-button-horizontal-right': { label: '$(local:current_volume)' },
+	}
+	for (const [id, expected] of Object.entries(texts)) {
+		const { preset } = createEncoder(id)
+		assert.equal(element(preset, 'background').opacity, 0, id)
+		for (const [textId, text] of Object.entries(expected)) {
+			const item = element(preset, textId)
+			assert.equal(item.text, text, `${id} ${textId}`)
+			assert.equal(item.color, 0xffffff)
+			assert.equal(item.outlineColor, 0x000000)
+			assert.equal(Math.round((item.fontsize * item.height) / 100), 20, `${id} ${textId}`)
+			assert.equal(item.fontsizeAllowShrink, false)
+		}
+	}
+})
+
+test('button fader keys show mute like the dial: faded hatched bars, MUTED in the bottom row of the lower/right key', () => {
+	// MUTED sits in the bottom row (y 72, h 22): the vertical bottom key's level slot, the horizontal right key's empty row.
+	const muteLayout = {
+		'fader-button-vertical-top': { hide: ['value'], area: [28, 50, 72, 100] },
+		'fader-button-vertical-bottom': { hide: ['label'], slot: true, area: [28, 0, 72, 50] },
+		'fader-button-horizontal-left': { hide: ['level'], area: [6, 30, 100, 66] },
+		'fader-button-horizontal-right': { hide: ['label'], slot: true, area: [0, 30, 94, 66] },
+	}
+	for (const [id, expected] of Object.entries(muteLayout)) {
+		const { preset } = createEncoder(id)
+		const [mute, adjusted] = preset.feedbacks
+		assert.equal(mute.options.stateType, 'mute', id)
+		const overrides = mute.styleOverrides.map((item) => [item.elementId, item.elementProperty, item.override.value])
+		assert.deepEqual(
+			overrides,
+			[
+				['vu-left', 'opacity', 40],
+				['vu-right', 'opacity', 40],
+				['mute-hatch', 'enabled', true],
+				...expected.hide.map((textId) => [textId, 'enabled', false]),
+				...(expected.slot ? [['muted', 'enabled', true]] : []),
+			],
+			id,
+		)
+		const ids = preset.elements.map((item) => item.id)
+		assert.ok(ids.indexOf('vu-right') < ids.indexOf('mute-hatch'), id)
+		assert.ok(ids.indexOf('mute-hatch') < ids.indexOf('vu-fader-outline'), id)
+		const hatch = element(preset, 'mute-hatch')
+		assert.equal(hatch.enabled, false)
+		assert.ok(hatch.children.length >= 4, id)
+		const [x0, y0, x1, y1] = expected.area
+		for (const line of hatch.children) {
+			assert.equal(line.borderColor, 0xff391f)
+			for (const x of [line.fromX, line.toX]) assert.ok(x >= x0 && x <= x1, `${id} x ${x}`)
+			for (const y of [line.fromY, line.toY]) assert.ok(y >= y0 && y <= y1, `${id} y ${y}`)
+		}
+		if (!expected.slot) {
+			assert.equal(adjusted, undefined, id)
+			continue
+		}
+		const muted = element(preset, 'muted')
+		const peek = element(preset, 'muted-value')
+		assert.deepEqual([muted.text, muted.color, muted.enabled], ['MUTED', 0xff391f, false], id)
+		assert.deepEqual([peek.text, peek.color, peek.enabled], ['$(local:current_volume)', 0xffffff, false], id)
+		for (const item of [muted, peek]) {
+			assert.deepEqual([item.x, item.y, item.width, item.height], [0, 72, 100, 22], id)
+			assert.equal(Math.round((item.fontsize * item.height) / 100), 20, id)
+		}
+		assert.equal(adjusted.options.stateType, 'muted_fader_adjusted')
+		assert.deepEqual(
+			adjusted.styleOverrides.map((item) => [item.elementId, item.elementProperty, item.override.value]),
+			[
+				['muted', 'enabled', false],
+				['muted-value', 'enabled', true],
+			],
+		)
+	}
+})
+
+test('button fader texts keep clear of the key edge and of the bars', () => {
+	const bottomOf = (item) => item.y + item.height
+	// Level dB rows leave a bottom margin so the value is not cut by the key edge.
+	assert.ok(bottomOf(element(createEncoder('fader-button-vertical-bottom').preset, 'label')) <= 95)
+	assert.ok(bottomOf(element(createEncoder('fader-button-horizontal-left').preset, 'level')) <= 95)
+	// Vertical top: a gap between the fader dB row and the bars below it.
+	const top = createEncoder('fader-button-vertical-top').preset
+	assert.ok(element(top, 'vu-left').y - bottomOf(element(top, 'value')) >= 4)
+	// Horizontal left: the level row sits below the fader marker box.
+	const left = createEncoder('fader-button-horizontal-left').preset
+	assert.ok(element(left, 'level').y >= bottomOf(element(left, 'vu-fader')))
 })

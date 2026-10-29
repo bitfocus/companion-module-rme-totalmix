@@ -238,7 +238,7 @@ test('preset catalog is concise and includes the first-priority controls', () =>
 	const self = createModuleStub()
 	assert.deepEqual(
 		self.structure.map((section) => section.id),
-		['stream-deck-plus', 'channel-controls', 'control-room', 'sessions', 'durec'],
+		['stream-deck-plus', 'button-faders', 'channel-controls', 'control-room', 'sessions', 'durec'],
 	)
 	assert.deepEqual(self.structure.find((section) => section.id === 'stream-deck-plus').definitions, [
 		'input-gain-encoder',
@@ -246,6 +246,12 @@ test('preset catalog is concise and includes the first-priority controls', () =>
 		'fader-encoder',
 		'fader-vu-encoder',
 		'main-fader-encoder',
+	])
+	assert.deepEqual(self.structure.find((section) => section.id === 'button-faders').definitions, [
+		'fader-button-vertical-top',
+		'fader-button-vertical-bottom',
+		'fader-button-horizontal-left',
+		'fader-button-horizontal-right',
 	])
 	assert.equal(self.presets['input-1-solo'].name, 'Toggle hardware input PFL')
 	assert.match(self.presets['input-1-solo'].style.text, /PFL/)
@@ -289,8 +295,10 @@ test('preset catalog is concise and includes the first-priority controls', () =>
 		if (preset.type === 'simple') assert.equal(preset.style.size, '14')
 		else {
 			const label = preset.elements.find((element) => element.id === 'label')
+			// The VU preset's channel name sits alone in its own row, so it keeps the standard size.
 			const usesCompactEncoderText =
-				preset.name === 'Fader' || preset.elements.some((element) => element.type === 'gauge')
+				preset.name === 'Fader' ||
+				(preset.name !== 'Fader + VU meter' && preset.elements.some((element) => element.type === 'gauge'))
 			// fontsize is a percentage of the element height, so compare the size relative to the whole button.
 			assert.equal(Math.round((label.fontsize * label.height) / 100), usesCompactEncoderText ? 20 : 25)
 			assert.equal(label.fontsizeAllowShrink, false)
