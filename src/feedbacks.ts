@@ -113,7 +113,8 @@ export type FeedbacksSchema = {
 	submix_fader_value: { type: 'value'; options: RouteOptions & { unit: FaderUnit } }
 	output_fader_value: { type: 'value'; options: { output: number; unit: FaderUnit } }
 	fader_value: { type: 'value'; options: PanRowOptions & { unit: FaderUnit } }
-	active_snapshot: { type: 'boolean'; options: { snapshot: number } }
+	active_snapshot: { type: 'boolean'; options: { snapshot: number; modifiedHighlight?: 'steady' | 'blink' } }
+	active_snapshot_modified: { type: 'boolean'; options: Record<string, never> }
 	group_state: { type: 'boolean'; options: { groupType: 'mute' | 'pfl' | 'fader'; group: number } }
 	input_gain_value: { type: 'value'; options: { input: number } }
 	input_gain_normalized: { type: 'value'; options: { input: number } }
@@ -583,13 +584,43 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 					default: 1,
 					choices: Array.from({ length: 8 }, (_, index) => ({ id: index + 1, label: `Snapshot ${index + 1}` })),
 				},
+				...(globalOsc
+					? [
+							{
+								id: 'modifiedHighlight' as const,
+								type: 'dropdown' as const,
+								label: 'When modified',
+								default: 'steady',
+								choices: [
+									{ id: 'steady', label: 'Keep highlighted' },
+									{ id: 'blink', label: 'Blink' },
+								],
+							},
+						]
+					: []),
 			],
 			callback: ({ options }) => {
 				const snapshot = asIndex(options.snapshot, 'snapshot')
 				self.registerGlobalFeedback('snapshots')
-				return self.controller.state.getSnapshot(snapshot).value === true
+				const state = self.controller.state.getSnapshot(snapshot)
+				if (globalOsc && options.modifiedHighlight === 'blink' && state.quality === 'confirmed' && state.modified) {
+					return self.snapshotBlinkOn
+				}
+				return state.value === true
 			},
 		},
+		active_snapshot_modified: globalOsc
+			? {
+					name: 'Active snapshot is modified',
+					type: 'boolean',
+					defaultStyle: { bgcolor: combineRgb(255, 160, 0), color: combineRgb(0, 0, 0) },
+					options: [],
+					callback: () => {
+						self.registerGlobalFeedback('snapshots')
+						return self.controller.state.activeSnapshotModified
+					},
+				}
+			: undefined,
 		group_state: {
 			name: 'TotalMix group is active',
 			type: 'boolean',

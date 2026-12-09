@@ -169,6 +169,45 @@ test('active snapshot feedback uses confirmed OSC snapshot state', () => {
 	assert.deepEqual(registered.at(-1), { kind: 'global', target: 'snapshots' })
 })
 
+test('active snapshot highlight blinks only when enabled for the modified slot', () => {
+	const { self } = createModuleStub()
+	const active = self.definitions.active_snapshot.callback
+	const event = { options: { snapshot: 4, modifiedHighlight: 'blink' } }
+	const state = self.controller.state
+
+	state.setActiveSnapshot(4, 'confirmed', true)
+	self.snapshotBlinkOn = false
+	assert.equal(active(event), false)
+	assert.equal(active({ options: { snapshot: 4 } }), true)
+	self.snapshotBlinkOn = true
+	assert.equal(active(event), true)
+	assert.equal(active({ options: { snapshot: 5, modifiedHighlight: 'blink' } }), false)
+
+	state.setActiveSnapshot(4, 'confirmed', false)
+	self.snapshotBlinkOn = false
+	assert.equal(active(event), true)
+})
+
+test('modified snapshot feedback follows the active snapshot in Global OSC only', () => {
+	const { self, registered } = createModuleStub()
+	const event = { options: {} }
+	const feedback = self.definitions.active_snapshot_modified
+	const state = self.controller.state
+
+	assert.equal(feedback.callback(event), false)
+	state.setActiveSnapshot(4, 'confirmed', true)
+	assert.equal(feedback.callback(event), true)
+	assert.equal(self.definitions.active_snapshot.callback({ options: { snapshot: 4 } }), true)
+	state.setActiveSnapshot(5, 'confirmed', false)
+	assert.equal(feedback.callback(event), false)
+	assert.deepEqual(registered.at(-1), { kind: 'global', target: 'snapshots' })
+
+	self.config.protocolMode = 'legacy'
+	UpdateFeedbacks(self)
+	assert.equal(self.definitions.active_snapshot_modified, undefined)
+	assert.ok(self.definitions.active_snapshot)
+})
+
 test('group feedback uses confirmed Page 3 state', () => {
 	const { self, registered } = createModuleStub()
 	self.controller.state.setGlobalParameter('group:pfl:2', true, 'confirmed')

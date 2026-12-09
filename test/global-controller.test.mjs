@@ -50,6 +50,50 @@ test('Global OSC feedback populates direct route, channel, snapshot, and status 
 	assert.equal(controller.state.getGlobalParameter('status:dsp').value, 17.5)
 })
 
+test('Global OSC tracks changes to the active snapshot and clears them on clean, inactive, or stale feedback', () => {
+	const controller = createController(async () => undefined)
+	const report = (snapshot, value) => controller.handleMessage({ address: `/snapshot/load/${snapshot}`, args: [value] })
+
+	assert.equal(controller.state.activeSnapshotModified, false)
+	report(4, 2)
+	assert.equal(controller.state.activeSnapshotModified, false)
+	report(4, 3)
+	assert.equal(controller.state.activeSnapshot, 4)
+	assert.equal(controller.state.getSnapshot(4).value, true)
+	assert.equal(controller.state.activeSnapshotModified, true)
+	report(4, 1)
+	report(3, 0)
+	assert.equal(controller.state.activeSnapshotModified, true)
+
+	report(4, 2)
+	assert.equal(controller.state.activeSnapshotModified, false)
+	report(4, 3)
+	report(5, 2)
+	assert.equal(controller.state.activeSnapshot, 5)
+	assert.equal(controller.state.getSnapshot(4).value, false)
+	assert.equal(controller.state.activeSnapshotModified, false)
+
+	report(5, 3)
+	report(5, 0)
+	assert.equal(controller.state.activeSnapshot, undefined)
+	assert.equal(controller.state.activeSnapshotModified, false)
+	report(5, 3)
+	controller.state.markStale()
+	assert.equal(controller.state.activeSnapshotModified, false)
+})
+
+test('snapshot recall preserves an immediate Global OSC confirmation', async () => {
+	const controller = createController(async (address) => {
+		controller.handleMessage({ address, args: [2] })
+	})
+	controller.handleMessage({ address: '/snapshot/load/4', args: [3] })
+
+	await controller.recallSnapshot(4)
+
+	assert.equal(controller.state.getSnapshot(4).quality, 'confirmed')
+	assert.equal(controller.state.activeSnapshotModified, false)
+})
+
 test('Global OSC maps PFL, channel options, output mute, pan, snapshots, and groups to direct addresses', async () => {
 	const sent = []
 	const controller = createController(async (address, ...args) => sent.push({ address, args }))

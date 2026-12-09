@@ -62,6 +62,20 @@ test('presets reference only options declared by their feedback definitions', ()
 	}
 })
 
+test('snapshot presets enable blinking for their own snapshot in Global OSC only', () => {
+	const self = createModuleStub()
+	for (let snapshot = 1; snapshot <= 8; snapshot++) {
+		assert.deepEqual(self.presets[`snapshot-${snapshot}-recall`].feedbacks[0].options, {
+			snapshot,
+			modifiedHighlight: 'blink',
+		})
+	}
+
+	self.config.protocolMode = '1.96'
+	UpdatePresets(self)
+	assert.deepEqual(self.presets['snapshot-4-recall'].feedbacks[0].options, { snapshot: 4 })
+})
+
 test('Stream Deck Plus provides one editable fader without a separate Dim encoder', () => {
 	const self = createModuleStub()
 	const fader = self.presets['fader-encoder']

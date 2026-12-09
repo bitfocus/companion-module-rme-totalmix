@@ -575,7 +575,7 @@ export function UpdatePresets(self: ModuleInstance): void {
 			[
 				{
 					feedbackId: 'active_snapshot',
-					options: { snapshot },
+					options: globalOsc ? { snapshot, modifiedHighlight: 'blink' } : { snapshot },
 					style: { bgcolor: tmOrangeDark, color: tmOrange },
 				},
 			],

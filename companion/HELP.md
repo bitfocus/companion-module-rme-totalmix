@@ -81,7 +81,8 @@ The regular actions retain this row-first configuration. The supplied encoder pr
 - Submix target has confirmed OSC state
 - Submix fader value
 - Output fader value
-- Active snapshot
+- **Snapshot is active** highlights the selected snapshot while it is loaded. In Global OSC, set **When modified** to **Blink** to flash the highlight when TotalMix reports changes. The Global OSC snapshot presets use this setting by default.
+- **Active snapshot is modified** (Global OSC) highlights a button when TotalMix reports changes to the currently loaded snapshot. The feedback follows the active snapshot automatically.
 - Input gain and hardware-option states
 - Channel-option states and formatted values
 - Channel level above a configurable dBFS threshold, with left, right, or either-side detection

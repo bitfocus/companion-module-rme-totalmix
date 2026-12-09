@@ -27,6 +27,10 @@ export interface ChannelState {
 	levelRight: ValueState<number>
 }
 
+interface SnapshotState extends ValueState<boolean> {
+	modified?: boolean
+}
+
 function unknown<T>(): ValueState<T> {
 	return { quality: 'unknown', updatedAt: 0 }
 }
@@ -37,7 +41,7 @@ export class TotalMixStateStore {
 	private readonly routePans = new Map<string, ValueState<number>>()
 	private readonly outputPans = new Map<string, ValueState<number>>()
 	private readonly channels = new Map<string, ChannelState>()
-	private readonly snapshots = new Map<number, ValueState<boolean>>()
+	private readonly snapshots = new Map<number, SnapshotState>()
 	private readonly channelParameters = new Map<string, ValueState<number | boolean | string>>()
 	private readonly globalParameters = new Map<string, ValueState<number | boolean | string>>()
 	private readonly discoveredChannels: Record<MixerBus, Set<number>> = {
@@ -339,7 +343,7 @@ export class TotalMixStateStore {
 		this.emit()
 	}
 
-	getSnapshot(index: number): ValueState<boolean> {
+	getSnapshot(index: number): SnapshotState {
 		return this.snapshots.get(index) ?? unknown()
 	}
 
@@ -348,9 +352,11 @@ export class TotalMixStateStore {
 		this.emit()
 	}
 
-	setActiveSnapshot(index: number, quality: StateQuality): void {
+	setActiveSnapshot(index: number, quality: StateQuality, modified?: boolean): void {
+		const updatedAt = Date.now()
 		for (let snapshot = 1; snapshot <= 8; snapshot++) {
-			this.snapshots.set(snapshot, { value: snapshot === index, quality, updatedAt: Date.now() })
+			const active = snapshot === index
+			this.snapshots.set(snapshot, { value: active, quality, updatedAt, modified: active ? modified : undefined })
 		}
 		this.emit()
 	}
@@ -360,6 +366,12 @@ export class TotalMixStateStore {
 			if (this.snapshots.get(snapshot)?.value === true) return snapshot
 		}
 		return undefined
+	}
+
+	get activeSnapshotModified(): boolean {
+		const active = this.activeSnapshot
+		const snapshot = active === undefined ? undefined : this.getSnapshot(active)
+		return snapshot?.quality === 'confirmed' && snapshot.modified === true
 	}
 
 	getChannelParameter<T extends number | boolean | string>(

@@ -400,9 +400,11 @@ export class TotalMixController {
 			return true
 		}
 
-		const snapshot = /^\/snapshot\/load\/(\d+)$/.exec(message.address)
-		if (snapshot && typeof value === 'number') {
-			this.state.setSnapshot(Number(snapshot[1]), value >= 2, 'confirmed')
+		const snapshot = /^\/snapshot\/load\/([1-8])$/.exec(message.address)
+		if (snapshot) {
+			const index = Number(snapshot[1])
+			if (value === 0) this.state.setSnapshot(index, false, 'confirmed')
+			if (value === 2 || value === 3) this.state.setActiveSnapshot(index, 'confirmed', value === 3)
 			return true
 		}
 
@@ -579,8 +581,12 @@ export class TotalMixController {
 	async recallSnapshot(snapshot: number): Promise<void> {
 		return this.queue.run(async () => {
 			if (!Number.isInteger(snapshot) || snapshot < 1 || snapshot > 8) throw new Error(`Invalid snapshot: ${snapshot}`)
+			const previous = this.state.getSnapshot(snapshot)
 			await this.sendOsc(this.isGlobalOsc ? `/snapshot/load/${snapshot}` : `/3/snapshots/${9 - snapshot}/1`, 1)
-			this.state.setActiveSnapshot(snapshot, 'optimistic')
+			const current = this.state.getSnapshot(snapshot)
+			if (current === previous || current.quality !== 'confirmed' || !current.value) {
+				this.state.setActiveSnapshot(snapshot, 'optimistic')
+			}
 			this.invalidateContext()
 		})
 	}

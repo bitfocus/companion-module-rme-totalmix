@@ -41,10 +41,12 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	controller!: TotalMixController
 	connectionActive = false
 	connectionState = 'disconnected'
+	snapshotBlinkOn = true
 
 	private transport?: OscTransport
 	private monitorTimer?: NodeJS.Timeout
 	private targetSyncTimer?: NodeJS.Timeout
+	private snapshotBlinkTimer?: NodeJS.Timeout
 	private definitionRefreshTimer?: NodeJS.Timeout
 	private variableDefinitionRefreshTimer?: NodeJS.Immediate
 	private presetDefinitionRefreshPending = false
@@ -330,6 +332,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	}
 
 	private stopConnection(): void {
+		this.updateSnapshotBlink(false)
 		if (this.monitorTimer) clearInterval(this.monitorTimer)
 		this.monitorTimer = undefined
 		if (this.targetSyncTimer) clearInterval(this.targetSyncTimer)
@@ -382,6 +385,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		this.refreshPending = true
 		setImmediate(() => {
 			this.refreshPending = false
+			this.updateSnapshotBlink(this.connectionActive && this.controller.state.activeSnapshotModified)
 			UpdateVariableValues(this)
 			this.checkFeedbacks(
 				'connection_active',
@@ -395,6 +399,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 				'submix_fader_value',
 				'output_fader_value',
 				'active_snapshot',
+				'active_snapshot_modified',
 				'group_state',
 				'input_gain_value',
 				'phantom_state',
@@ -425,6 +430,19 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 				'room_eq_value',
 			)
 		})
+	}
+
+	private updateSnapshotBlink(blink: boolean): void {
+		if (!blink) {
+			if (this.snapshotBlinkTimer) clearInterval(this.snapshotBlinkTimer)
+			this.snapshotBlinkTimer = undefined
+			this.snapshotBlinkOn = true
+		} else if (!this.snapshotBlinkTimer) {
+			this.snapshotBlinkTimer = setInterval(() => {
+				this.snapshotBlinkOn = !this.snapshotBlinkOn
+				this.checkFeedbacks('active_snapshot')
+			}, 500)
+		}
 	}
 
 	private scheduleDefinitionRefresh(includePresets = false): void {
