@@ -21,5 +21,7 @@ export function clampNormalized(value: number): number {
 
 export function formatDb(value: number): string {
 	if (value <= -65) return '-∞ dB'
-	return `${value.toFixed(1)} dB`
+	const text = value.toFixed(1)
+	// TotalMix echoes values like -0.01 for 0 dB; toFixed keeps the sign.
+	return `${text === '-0.0' ? '0.0' : text} dB`
 }

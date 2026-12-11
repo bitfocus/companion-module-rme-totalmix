@@ -111,11 +111,33 @@ The connection exposes its OSC connection state, the continuously synchronized a
 
 ## Presets
 
-Presets are grouped directly by workflow: **Stream Deck + encoders**, **Channel controls**, **Control Room**, **Snapshots and history**, and **DURec**. Device-dependent presets are shown only when the current profile or Global OSC discovery reports the required feature.
+Presets are grouped directly by workflow: **Stream Deck + encoders**, **Button faders**, **Channel controls**, **Control Room**, **Snapshots and history**, and **DURec**. Device-dependent presets are shown only when the current profile or Global OSC discovery reports the required feature.
 
 The Stream Deck + templates include one editable Fader, a dedicated Main output fader, input gain, and pan/balance. Each exposes one feedback-driven local variable named `target`. Change only that variable to retarget the complete preset: encoder and press actions, channel name, value display, gauge, and active-state feedback all follow it automatically. Fader and Pan/Balance provide Row, Source, and Destination/Output fields; Main provides only Output; Gain provides only Hardware input.
 
 Faders use ±1 dB steps and show their live dB value without a gauge. Input gain uses ±0.5 dB in Global OSC mode; its ring fills against the selected input's device-specific range and follows a separate Instrument range where the hardware provides one. Pan/balance uses ±5 steps; its ring fills from top center towards the current position and shows `L` or `R` at the endpoints. Pressing either Fader encoder toggles Mute, pressing a supported Gain encoder toggles AutoSet, and pressing Pan/Balance returns it to center. The Main preset follows the output named `Main` by TotalMix and falls back to the first hardware output until that name is available. A muted Fader displays `MUTED` in TotalMix cyan, and active AutoSet uses TotalMix orange. Dim remains available as a regular Control Room button.
+
+**Fader + VU meter** behaves like the Fader encoder and adds live left/right level bars (green, yellow from -18 dB, red from -3 dB) with a blue fader-position line. Bars and line share TotalMix's fader scale, so a bar reaching the line means the level equals the fader value. In Global OSC mode a stereo pair's right bar reads the pair's second channel; mono channels show the same level on both bars.
+
+TotalMix OSC settings for smooth meters (Options → Settings → OSC):
+
+| TotalMix setting                          | Setting  | Why                                                                                                                                                                                                      |
+| ----------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Send Peak Level Data**                  | On       | Without level data the bars and level dB stay empty.                                                                                                                                                     |
+| **Peak Hold**                             | **Off**  | With Peak Hold on, TotalMix holds the peak and, because it only sends changed values, sends levels in sparse bursts. The meter then freezes for up to about 2 s. With it off, levels arrive every 40 ms. |
+| **Send changes** (Details)                | On       | Required for any feedback, including levels.                                                                                                                                                             |
+| **Send faders in linear scale** (Details) | Optional | Either scale works; the fader dB text follows TotalMix-side fader moves in both.                                                                                                                         |
+
+**Button faders** draw the same fader and live left/right meter across two regular keys, for decks without dials. Place both keys of a set next to each other and set the same `target` on each key, because Companion places presets one key at a time.
+
+| Preset                           | Place              | Press | Shows                                           |
+| -------------------------------- | ------------------ | ----- | ----------------------------------------------- |
+| Button fader (vertical, top)     | Upper key          | +1 dB | Channel name, fader dB, upper half of the meter |
+| Button fader (vertical, bottom)  | Key directly below | −1 dB | Lower half of the meter, level dB               |
+| Button fader (horizontal, left)  | Left key           | −1 dB | Channel name, first half of the meter, level dB |
+| Button fader (horizontal, right) | Key directly right | +1 dB | Fader dB, second half of the meter              |
+
+Each key covers half of TotalMix's fader scale, so the meter fills the lower (left) key first and continues in the upper (right) key; the blue fader line appears in whichever key holds its position. Holding a key keeps stepping every 150 ms after 400 ms, for about 3 seconds (≈18 dB); press again to continue. Mute is shown, not controlled: the bars fade and get red hatching, the dB values hide, and a red `MUTED` appears in the bottom row of the vertical bottom key or the horizontal right key. Pressing while muted shows the fader dB there for 0.7 s. Use the TotalMix OSC settings above for smooth meters.
 
 The button presets cover Mute, PFL, an input Peak/Clip indicator, supported input hardware options, Loopback, Dim, Mono, Talkback, Speaker B, Snapshot 1–8 recall, Undo, Redo, and available DURec controls. The Peak/Clip preset turns red when either meter side reaches its editable `-1 dBFS` default threshold; TotalMix level transmission must be enabled. Layered labels are scaled to visually match regular Companion buttons. DURec uses short transport labels without a separate display-only status preset. REC adds TotalMix's live time and turns red while recording. PLAY changes to PAUSE, adds the live time, and highlights the button while playing.
 

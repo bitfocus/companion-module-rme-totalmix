@@ -3,6 +3,7 @@ import { asIndex, asNumber, outputChoices, routeFromOptions, sourceChoices, sour
 import type { DeviceProfile, MixerChannelTarget, SourceTarget, SubmixTarget } from './model/device-profile.js'
 import { presetTargetFromOptions } from './model/preset-target.js'
 import type { BinaryOperation, FaderUnit, GroupType } from './protocol/controller.js'
+import { FADER_PEEK_MS, markFaderAdjusted } from './state/fader-peek.js'
 
 type SourceOptions = { source: string }
 type RouteOptions = SourceOptions & { output: number }
@@ -643,6 +644,10 @@ export function UpdateActions(self: ModuleInstance): void {
 			],
 			callback: async ({ options }) => {
 				const target = requiredPresetTarget(options)
+				// Lets a muted VU dial show the new value briefly. Marked before the write so the refresh the
+				// fader change triggers already sees it; re-check once the window has passed.
+				markFaderAdjusted(options.target)
+				setTimeout(() => self.checkFeedbacks('preset_state'), FADER_PEEK_MS + 10)
 				if (target.row === 'output') {
 					self.registerFeedbackOutput(target.output, 'fader', options.unit)
 					await self.runCommand(async () =>
