@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.2
+## 1.1.0
 
 - Add **Active snapshot is modified** feedback for TotalMix FX 2.1 Global OSC.
 - Make Global OSC snapshot presets blink while the loaded snapshot has unsaved changes. For an existing button, set **When modified** to **Blink** in its **Snapshot is active** feedback.
