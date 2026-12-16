@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1
+## 1.2.0
 
 - Refine the Stream Deck + **Fader + VU meter** preset with live peak bars and a fader-position line.
 - Add horizontal and vertical two-key fader presets with live meters, mute indication, and hold-to-repeat fader steps.
