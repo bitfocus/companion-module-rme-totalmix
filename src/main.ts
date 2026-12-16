@@ -43,6 +43,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	connectionState = 'disconnected'
 	snapshotBlinkOn = true
 
+	private readonly faderHolds = new Map<string, { abort: AbortController; timer?: NodeJS.Timeout }>()
 	private transport?: OscTransport
 	private monitorTimer?: NodeJS.Timeout
 	private targetSyncTimer?: NodeJS.Timeout
@@ -156,6 +157,36 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		} catch (error) {
 			this.log('error', error instanceof Error ? error.message : String(error))
 		}
+	}
+
+	async startFaderHold(key: string, adjust: (signal?: AbortSignal) => Promise<void>): Promise<void> {
+		this.stopFaderHold(key)
+		const hold: { abort: AbortController; timer?: NodeJS.Timeout } = { abort: new AbortController() }
+		this.faderHolds.set(key, hold)
+		const { signal } = hold.abort
+		const start = Date.now()
+		const deadline = start + 3000
+
+		const repeat = async (): Promise<void> => {
+			if (signal.aborted) return
+			if (Date.now() >= deadline) {
+				this.stopFaderHold(key)
+				return
+			}
+			await this.runCommand(async () => adjust(signal))
+			if (!signal.aborted) hold.timer = setTimeout(() => void repeat(), 150)
+		}
+
+		await this.runCommand(async () => adjust())
+		if (!signal.aborted) hold.timer = setTimeout(() => void repeat(), Math.max(0, 400 - (Date.now() - start)))
+	}
+
+	stopFaderHold(key: string): void {
+		const hold = this.faderHolds.get(key)
+		if (!hold) return
+		hold.abort.abort()
+		clearTimeout(hold.timer)
+		this.faderHolds.delete(key)
 	}
 
 	getPublishedVariableTargets(): PublishedVariableTarget[] {
@@ -332,6 +363,7 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	}
 
 	private stopConnection(): void {
+		for (const key of this.faderHolds.keys()) this.stopFaderHold(key)
 		this.updateSnapshotBlink(false)
 		if (this.monitorTimer) clearInterval(this.monitorTimer)
 		this.monitorTimer = undefined

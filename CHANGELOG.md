@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Refine the Stream Deck + **Fader + VU meter** preset with live peak bars and a fader-position line.
+- Add horizontal and vertical two-key fader presets with live meters, mute indication, and hold-to-repeat fader steps.
+
 ## 1.1.0
 
 - Add **Active snapshot is modified** feedback for TotalMix FX 2.1 Global OSC.

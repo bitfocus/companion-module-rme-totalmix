@@ -3,6 +3,7 @@ import { asIndex, asNumber, outputChoices, routeFromOptions, sourceChoices, sour
 import type { DeviceProfile, MixerChannelTarget, SourceTarget, SubmixTarget } from './model/device-profile.js'
 import { presetTargetFromOptions } from './model/preset-target.js'
 import type { BinaryOperation, FaderUnit, GroupType } from './protocol/controller.js'
+import { FADER_PEEK_MS, markFaderAdjusted } from './state/fader-peek.js'
 
 type SourceOptions = { source: string }
 type RouteOptions = SourceOptions & { output: number }
@@ -36,6 +37,7 @@ export type ActionsSchema = {
 	set_pad: { options: { input: number; operation: BinaryOperation } }
 	set_autoset: { options: { input: number; operation: BinaryOperation } }
 	preset_adjust_fader: { options: { target: string; unit: FaderUnit; amount: number } }
+	preset_hold_fader: { options: { target: string; amount: number; operation: 'start' | 'stop' } }
 	preset_adjust_pan: { options: { target: string; amount: number } }
 	preset_set_pan: { options: { target: string; value: number } }
 	preset_set_mute: { options: { target: string; operation: BinaryOperation } }
@@ -174,6 +176,26 @@ function presetInputGainAmount(
 
 	const rangeWidth = range.max - range.min
 	return rangeWidth > 0 ? dbAmount / rangeWidth : requestedAmount
+}
+
+async function adjustPresetFader(
+	self: ModuleInstance,
+	options: { target: string; unit: FaderUnit; amount: number },
+	signal?: AbortSignal,
+): Promise<void> {
+	const target = requiredPresetTarget(options)
+	const controller = self.controller
+	// A muted preset briefly displays the fader value after an adjustment.
+	markFaderAdjusted(options.target)
+	setTimeout(() => self.checkFeedbacks('preset_state'), FADER_PEEK_MS + 10)
+	if (target.row === 'output') {
+		self.registerFeedbackOutput(target.output, 'fader', options.unit)
+		await self.runCommand(async () => controller.adjustOutputFader(target.output, options.amount, options.unit, signal))
+	} else {
+		const route = { bus: target.row, index: target.source, output: target.destination }
+		self.registerFeedbackRoute(route, 'fader', options.unit)
+		await self.runCommand(async () => controller.adjustSubmixFader(route, options.amount, options.unit, signal))
+	}
 }
 
 export function UpdateActions(self: ModuleInstance): void {
@@ -641,18 +663,32 @@ export function UpdateActions(self: ModuleInstance): void {
 				unitOption,
 				{ id: 'amount', type: 'number', label: 'Signed step', default: 1, min: -65, max: 65, step: 0.1 },
 			],
-			callback: async ({ options }) => {
-				const target = requiredPresetTarget(options)
-				if (target.row === 'output') {
-					self.registerFeedbackOutput(target.output, 'fader', options.unit)
-					await self.runCommand(async () =>
-						self.controller.adjustOutputFader(target.output, options.amount, options.unit),
-					)
-				} else {
-					const route = { bus: target.row, index: target.source, output: target.destination }
-					self.registerFeedbackRoute(route, 'fader', options.unit)
-					await self.runCommand(async () => self.controller.adjustSubmixFader(route, options.amount, options.unit))
+			callback: async ({ options }) => adjustPresetFader(self, options),
+		},
+		preset_hold_fader: {
+			name: 'Button fader - press or release',
+			options: [
+				{
+					id: 'operation',
+					type: 'dropdown',
+					label: 'Operation',
+					default: 'start',
+					choices: [
+						{ id: 'start', label: 'Press' },
+						{ id: 'stop', label: 'Release' },
+					],
+				},
+				presetTargetOption,
+				{ id: 'amount', type: 'number', label: 'Signed step (dB)', default: 1, min: -65, max: 65, step: 0.1 },
+			],
+			callback: async ({ controlId, surfaceId, options }) => {
+				const key = JSON.stringify([controlId, surfaceId])
+				if (options.operation === 'stop') {
+					self.stopFaderHold(key)
+					return
 				}
+				requiredPresetTarget(options)
+				await self.startFaderHold(key, async (signal) => adjustPresetFader(self, { ...options, unit: 'db' }, signal))
 			},
 		},
 		preset_adjust_pan: {

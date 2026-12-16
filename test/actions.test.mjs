@@ -59,6 +59,7 @@ function createModuleStub(protocolMode = 'global') {
 		registerChannelParameterFeedback: () => undefined,
 		registerRoomEqFeedback: () => undefined,
 		runCommand: async (operation) => operation(),
+		checkFeedbacks: () => undefined,
 		refreshChannelNames: () => calls.push(['refreshChannelNames']),
 	}
 	UpdateActions(self)
@@ -99,6 +100,7 @@ test('actions are ordered by workflow and category', () => {
 		'set_pad',
 		'set_autoset',
 		'preset_adjust_fader',
+		'preset_hold_fader',
 		'preset_adjust_pan',
 		'preset_set_pan',
 		'preset_set_mute',
@@ -245,7 +247,7 @@ test('target-bound encoder fader uses only its local target', async () => {
 		},
 	})
 
-	assert.deepEqual(calls, [['adjustSubmixFader', { bus: 'playback', index: 1, output: 0 }, 1, 'db']])
+	assert.deepEqual(calls, [['adjustSubmixFader', { bus: 'playback', index: 1, output: 0 }, 1, 'db', undefined]])
 	assert.deepEqual(published, [['route', { bus: 'playback', index: 1, output: 0 }, 'fader', 'db']])
 })
 
@@ -316,6 +318,7 @@ test('target-bound encoder actions do not expose fallback mixer selectors', () =
 	const forbidden = new Set(['row', 'source', 'inputSource', 'playbackSource', 'destination', 'output'])
 	for (const id of [
 		'preset_adjust_fader',
+		'preset_hold_fader',
 		'preset_adjust_pan',
 		'preset_set_pan',
 		'preset_set_mute',

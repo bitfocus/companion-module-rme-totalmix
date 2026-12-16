@@ -520,13 +520,15 @@ export class TotalMixController {
 		})
 	}
 
-	async adjustSubmixFader(target: SubmixTarget, amount: number, unit: FaderUnit): Promise<void> {
+	async adjustSubmixFader(target: SubmixTarget, amount: number, unit: FaderUnit, signal?: AbortSignal): Promise<void> {
 		return this.queue.run(async () => {
+			if (signal?.aborted) return
 			let current = this.state.getRoute(target)
 			if (!this.isUsable(current)) {
 				await this.syncSubmixFaderInternal(target)
 				current = this.state.getRoute(target)
 			}
+			if (signal?.aborted) return
 			if (current.value === undefined) throw new Error('No fader state received from TotalMix')
 			const normalized =
 				unit === 'db' ? dbToNormalized(normalizedToDb(current.value) + amount) : clampNormalized(current.value + amount)
@@ -551,13 +553,15 @@ export class TotalMixController {
 		})
 	}
 
-	async adjustOutputFader(output: number, amount: number, unit: FaderUnit): Promise<void> {
+	async adjustOutputFader(output: number, amount: number, unit: FaderUnit, signal?: AbortSignal): Promise<void> {
 		return this.queue.run(async () => {
+			if (signal?.aborted) return
 			let current = this.state.getOutput(output)
 			if (!this.isUsable(current)) {
 				await this.syncOutputInternal(output)
 				current = this.state.getOutput(output)
 			}
+			if (signal?.aborted) return
 			if (current.value === undefined) throw new Error('No output fader state received from TotalMix')
 			const normalized =
 				unit === 'db' ? dbToNormalized(normalizedToDb(current.value) + amount) : clampNormalized(current.value + amount)
