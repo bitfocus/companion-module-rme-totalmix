@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Cancel pending muted fader display refreshes when disabling or reconfiguring a connection.
+- Let a held button repeat adjustments to multiple faders and stop them all on release.
+- Align the module runtime and build configuration with the Companion Node.js 26 template.
+
 ## 1.2.0
 
 - Refine the Stream Deck + **Fader + VU meter** preset with live peak bars and a fader-position line.

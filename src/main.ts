@@ -43,7 +43,8 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 	connectionState = 'disconnected'
 	snapshotBlinkOn = true
 
-	private readonly faderHolds = new Map<string, { abort: AbortController; timer?: NodeJS.Timeout }>()
+	private readonly faderPeekTimers = new Map<string, NodeJS.Timeout>()
+	private readonly faderHolds = new Map<string, { control: string; abort: AbortController; timer?: NodeJS.Timeout }>()
 	private transport?: OscTransport
 	private monitorTimer?: NodeJS.Timeout
 	private targetSyncTimer?: NodeJS.Timeout
@@ -159,9 +160,32 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		}
 	}
 
-	async startFaderHold(key: string, adjust: (signal?: AbortSignal) => Promise<void>): Promise<void> {
+	markFaderAdjusted(target: string): void {
+		clearTimeout(this.faderPeekTimers.get(target))
+		this.faderPeekTimers.set(
+			target,
+			setTimeout(() => {
+				this.faderPeekTimers.delete(target)
+				this.checkFeedbacks('preset_state')
+			}, 700),
+		)
+	}
+
+	faderAdjustedRecently(target: string): boolean {
+		return this.faderPeekTimers.has(target)
+	}
+
+	async startFaderHold(
+		control: string,
+		target: string,
+		adjust: (signal?: AbortSignal) => Promise<void>,
+	): Promise<void> {
+		const key = JSON.stringify([control, target])
 		this.stopFaderHold(key)
-		const hold: { abort: AbortController; timer?: NodeJS.Timeout } = { abort: new AbortController() }
+		const hold: { control: string; abort: AbortController; timer?: NodeJS.Timeout } = {
+			control,
+			abort: new AbortController(),
+		}
 		this.faderHolds.set(key, hold)
 		const { signal } = hold.abort
 		const start = Date.now()
@@ -181,7 +205,13 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 		if (!signal.aborted) hold.timer = setTimeout(() => void repeat(), Math.max(0, 400 - (Date.now() - start)))
 	}
 
-	stopFaderHold(key: string): void {
+	stopFaderHolds(control: string): void {
+		for (const [key, hold] of this.faderHolds) {
+			if (hold.control === control) this.stopFaderHold(key)
+		}
+	}
+
+	private stopFaderHold(key: string): void {
 		const hold = this.faderHolds.get(key)
 		if (!hold) return
 		hold.abort.abort()
@@ -364,6 +394,8 @@ export default class ModuleInstance extends InstanceBase<ModuleSchema> {
 
 	private stopConnection(): void {
 		for (const key of this.faderHolds.keys()) this.stopFaderHold(key)
+		for (const timer of this.faderPeekTimers.values()) clearTimeout(timer)
+		this.faderPeekTimers.clear()
 		this.updateSnapshotBlink(false)
 		if (this.monitorTimer) clearInterval(this.monitorTimer)
 		this.monitorTimer = undefined

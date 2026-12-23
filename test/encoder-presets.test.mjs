@@ -51,9 +51,19 @@ function createEncoder(presetId) {
 		config: { protocolMode: 'global' },
 		profile: firefaceUfxII,
 		controller,
+		faderPeekTimers: new Map(),
+		markFaderAdjusted: ModuleInstance.prototype.markFaderAdjusted,
+		faderAdjustedRecently: ModuleInstance.prototype.faderAdjustedRecently,
 		faderHolds: new Map(),
+		stopFaderHolds: ModuleInstance.prototype.stopFaderHolds,
 		startFaderHold: ModuleInstance.prototype.startFaderHold,
 		stopFaderHold: ModuleInstance.prototype.stopFaderHold,
+		stopConnection: ModuleInstance.prototype.stopConnection,
+		updateSnapshotBlink: ModuleInstance.prototype.updateSnapshotBlink,
+		globalFeedbackTargets: new Map(),
+		channelParameterFeedbackTargets: new Map(),
+		roomEqFeedbackTargets: new Map(),
+		log: () => undefined,
 		getChoiceChannels: (bus) =>
 			bus === 'input'
 				? firefaceUfxII.inputs
@@ -96,6 +106,13 @@ function createEncoder(presetId) {
 		controller,
 		locals,
 		sent,
+		destroy: () => ModuleInstance.prototype.destroy.call(self),
+		pressFader: (target) =>
+			self.actions.preset_hold_fader.callback({
+				controlId: presetId,
+				surfaceId: 'deck',
+				options: { operation: 'start', target, amount: 1 },
+			}),
 		checks,
 		preset,
 		state: (target, stateType) => self.feedbacks.preset_state.callback({ options: { target, stateType } }),
@@ -306,11 +323,8 @@ test('VU encoder uses the standard preset palette and cyan mute state', () => {
 	)
 })
 
-// Each muted-peek test starts its mocked clock a minute after the previous one, so marks from other tests are stale.
-let peekClock = Date.now() + 3_600_000
 function mockPeekClock(t) {
-	peekClock += 60_000
-	t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: peekClock })
+	t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
 }
 
 test('muted_fader_adjusted is true only while muted within 700 ms of a dial step', async (t) => {
@@ -328,7 +342,7 @@ test('muted_fader_adjusted is true only while muted within 700 ms of a dial step
 	t.mock.timers.tick(699)
 	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), true)
 	assert.equal(encoder.checks.length, 0)
-	t.mock.timers.tick(11)
+	t.mock.timers.tick(1)
 	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), false)
 	assert.deepEqual(encoder.checks, [['preset_state']])
 })
@@ -345,8 +359,24 @@ test('rapid dial turns keep the muted fader value visible until 700 ms after the
 	await encoder.rotate('right')
 	t.mock.timers.tick(500)
 	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), true)
+	assert.deepEqual(encoder.checks, [])
 	t.mock.timers.tick(200)
 	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), false)
+	assert.deepEqual(encoder.checks, [['preset_state']])
+})
+
+test('destroy clears pending fader peeks for the connection', async (t) => {
+	mockPeekClock(t)
+	const encoder = createEncoder('fader-vu-encoder')
+	encoder.controller.handleMessage({ address: '/mix/in/0/2/faderlin', args: [dbToNormalized(-10)] })
+	encoder.controller.handleMessage({ address: '/input/0/mute', args: [1] })
+	encoder.refresh()
+	await encoder.rotate('right')
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), true)
+	await encoder.destroy()
+	assert.equal(encoder.state('input:0:2', 'muted_fader_adjusted'), false)
+	t.mock.timers.tick(700)
+	assert.deepEqual(encoder.checks, [])
 })
 
 test('unmuted dial turns never report muted_fader_adjusted', async (t) => {
@@ -484,6 +514,26 @@ test('holding a button fader repeats after 400 ms and release stops the matching
 	await new Promise(setImmediate)
 	assert.equal(encoder.sent.length, 3)
 	assertOscWrite([encoder.sent.at(-1)], '/mix/in/0/2/faderlin', dbToNormalized(-7))
+})
+
+test('a button repeats for both fader targets and one release stops both', async (t) => {
+	mockPeekClock(t)
+	const encoder = createEncoder('fader-button-vertical-top')
+	const addresses = ['/mix/in/0/2/faderlin', '/mix/in/1/2/faderlin']
+	for (const address of addresses) encoder.controller.handleMessage({ address, args: [dbToNormalized(-10)] })
+	await encoder.pressFader('input:0:2')
+	await encoder.pressFader('input:1:2')
+	t.mock.timers.tick(400)
+	await new Promise(setImmediate)
+	for (const address of addresses) {
+		const writes = encoder.sent.filter((message) => message.address === address)
+		assert.equal(writes.length, 2)
+		assertOscWrite([writes.at(-1)], address, dbToNormalized(-8))
+	}
+	await encoder.button('up')
+	t.mock.timers.tick(3000)
+	await new Promise(setImmediate)
+	assert.equal(encoder.sent.length, 4)
 })
 
 test('the fader repeat expires if a release never arrives', async (t) => {

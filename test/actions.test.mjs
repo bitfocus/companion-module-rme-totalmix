@@ -59,7 +59,7 @@ function createModuleStub(protocolMode = 'global') {
 		registerChannelParameterFeedback: () => undefined,
 		registerRoomEqFeedback: () => undefined,
 		runCommand: async (operation) => operation(),
-		checkFeedbacks: () => undefined,
+		markFaderAdjusted: () => undefined,
 		refreshChannelNames: () => calls.push(['refreshChannelNames']),
 	}
 	UpdateActions(self)

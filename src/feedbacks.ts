@@ -10,7 +10,6 @@ import {
 import { asIndex, asNumber, outputChoices, routeFromOptions, sourceChoices, sourceFromOptions } from './options.js'
 import { dbToNormalized, formatDb, normalizedToDb } from './protocol/fader-curve.js'
 import type { FaderUnit } from './protocol/controller.js'
-import { faderAdjustedRecently } from './state/fader-peek.js'
 
 type SourceOptions = { source: string }
 type RouteOptions = SourceOptions & { output: number }
@@ -1059,7 +1058,7 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 					self.registerFeedbackChannel(channelTarget, 'mute')
 					muted = self.controller.state.getChannel(channelTarget).mute.value === true
 				}
-				if (options.stateType === 'muted_fader_adjusted') return muted && faderAdjustedRecently(options.target)
+				if (options.stateType === 'muted_fader_adjusted') return muted && self.faderAdjustedRecently(options.target)
 				return muted
 			},
 		},
